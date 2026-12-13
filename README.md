@@ -42,7 +42,8 @@ with CKB settlement underneath.
 - [x] Browser WASM Fiber node starts (fiber-js 0.10.1, headless proof 13 Dec; relay peer connect pending hosted check)
 - [x] Round payment flow on testnet (3 native nodes, full 3-round circle, 5 payments Success — PROOF-2026-12-13.md)
 - [x] Web UI: create circle, rounds, pay winner, missed-round skip, payment-hash ledger (demo payments labelled DEMO until a funded channel exists); `vercel.json` carries COOP/COEP headers, build verified headless 13 Dec
-- [ ] Hosted demo + video
+- [x] Hosted demo: https://arisan-fiber.vercel.app (COOP/COEP verified)
+- [x] Demo video: `out/demo.mp4` (85s, captioned; raw: https://raw.githubusercontent.com/Angklers/arisan-fiber/main/out/demo.mp4)
 - Testnet only. Keys are throwaway browser-local testnet keys.
 
 ## Run
@@ -70,5 +71,5 @@ Testnet CKB from the Nervos Pudge faucet funds each member's channel
 ## Links
 
 - Repo: https://github.com/Angklers/arisan-fiber
-- Hosted demo: pending deploy (status above is the honest state)
-- Demo video: pending
+- Hosted demo: https://arisan-fiber.vercel.app
+- Demo video: https://raw.githubusercontent.com/Angklers/arisan-fiber/main/out/demo.mp4
