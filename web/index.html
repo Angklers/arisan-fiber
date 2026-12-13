@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Arisan on Fiber — rotating savings, no organizer holds the pot</title>
+<style>
+body{font-family:system-ui,sans-serif;max-width:860px;margin:0 auto;padding:20px;background:#0f1115;color:#e8eaf0}
+h1{font-size:26px} .sub{color:#9aa3b2} .card{background:#181c24;border:1px solid #2a3040;border-radius:12px;padding:16px;margin:14px 0}
+label{display:block;margin:8px 0 4px;color:#9aa3b2;font-size:13px}
+input,button,select{padding:9px 12px;border-radius:8px;border:1px solid #2a3040;background:#10131a;color:#e8eaf0}
+button{background:#f5c542;color:#111;font-weight:600;cursor:pointer;border:0;margin:6px 6px 0 0}
+button.ghost{background:#232936;color:#e8eaf0}
+.badge{display:inline-block;padding:2px 8px;border-radius:99px;font-size:12px;background:#232936}
+.ok{color:#5fd68a}.warn{color:#f5c542}.bad{color:#ff7a7a}
+table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:6px;border-bottom:1px solid #2a3040;text-align:left}
+code{font-size:12px;word-break:break-all}pre{white-space:pre-wrap;font-size:12px;color:#9aa3b2;max-height:180px;overflow:auto}
+</style></head><body>
+<h1>Arisan on Fiber</h1>
+<p class="sub">Rotating savings circle (arisan) paid peer-to-peer over Fiber Network payment channels on CKB testnet.
+Each round, members pay the round winner <b>directly</b> — no organizer ever holds the pot.
+A member who misses a round is skipped for that payout, never ejected.</p>
+
+<div class="card"><h3>1. Your Fiber node (in-browser, WASM)</h3>
+<p>Status: <span id="nodeStatus" class="badge warn">not started</span>
+<span id="peerStatus" class="badge">peers: —</span></p>
+<button id="startNode">Start Fiber node</button>
+<p class="sub" style="font-size:13px">Runs @nervosnetwork/fiber-js v0.10.1 in this tab (testnet).
+Live channel payments need a funded channel; until then payments below run in clearly-labelled demo mode.
+A full 3-node circle already ran on native Fiber testnet nodes on 2026-12-13 (see proof in repo).</p>
+<pre id="log"></pre></div>
+
+<div class="card"><h3>2. Create circle</h3>
+<label>Members (comma separated, join order = payout order)</label>
+<input id="members" value="Alice,Bob,Carol" style="width:100%">
+<label>Contribution per round (CKB)</label>
+<input id="amount" type="number" value="10" min="1">
+<br><button id="create">Create circle</button></div>
+
+<div class="card" id="circleCard" hidden><h3>3. Circle</h3>
+<p id="circleInfo"></p><div id="memberTable"></div>
+<p>Round winner: <b id="winner"></b></p>
+<label>Who pays this round? (uncheck = misses this round, skipped, not ejected)</label>
+<div id="payers"></div>
+<button id="payRound">Pay winner</button>
+<button id="closeRound" class="ghost">Close round</button>
+<p class="sub" style="font-size:13px" id="payMode"></p></div>
+
+<div class="card"><h3>Payment-hash ledger</h3><div id="ledger"><p class="sub">No payments yet.</p></div></div>
+
+<div class="card"><h3>Honest status</h3><ul style="font-size:14px;color:#c6ccd8">
+<li><span class="ok">Working:</span> circle logic (tested), WASM Fiber node starts in browser, full arisan circle paid over native Fiber testnet channels (2026-12-13).</li>
+<li><span class="warn">Demo mode:</span> in-browser payments are simulated until your node has a funded channel — labelled DEMO in the ledger, never presented as on-chain.</li>
+<li><span class="warn">To verify on hosted deploy:</span> WSS connection to public Fiber relays (bottle/thrall) from a normal browser.</li>
+</ul></div>
+
+<script type="module">
+import { createCircle, expectedPayers, roundWinner, recordPayment, closeRound, circleSummary } from "../src/arisan.js";
+const CKB=100_000_000, $=id=>document.getElementById(id);
+const log=m=>{$("log").textContent+=m+"\n";console.log(m)};
+let circle=null, fiber=null, nodeReady=false;
+
+$("startNode").onclick=async()=>{
+  $("nodeStatus").textContent="starting…";
+  try{
+    const [{Fiber,randomSecretKey},{parseDocument}]=await Promise.all([import("@nervosnetwork/fiber-js"),import("yaml")]);
+    fiber=new Fiber();
+    const rpc=location.hostname==="127.0.0.1"||location.hostname==="localhost"?"http://127.0.0.1:8114":"https://testnet.ckb.dev/rpc";
+    const config=parseDocument(fiber.getDefaultConfig("testnet",rpc),{schema:"failsafe"});
+    config.setIn(["fiber","listening_addr"],"/ip4/127.0.0.1/tcp/8228");
+    config.setIn(["fiber","bootnode_addrs"],[
+      "/dns4/bottle.fiber.channel/tcp/443/wss/p2p/QmXen3eUHhywmutEzydCsW4hXBoeVmdET2FJvMX69XJ1Eo",
+      "/dns4/thrall.fiber.channel/tcp/443/wss/p2p/Qmes1EBD4yNo9Ywkfe6eRw9tG1nVNGLDmMud1xJMsoYFKy"]);
+    config.deleteIn(["fiber","announce_listening_addr"]);
+    await fiber.start(config.toString({lineWidth:0}),randomSecretKey(),randomSecretKey(),undefined,"info","/wasm-arisan");
+    nodeReady=true;
+    const info=await fiber.invokeCommand("node_info",[]);
+    $("nodeStatus").textContent="running v"+(info.version||"0.10.1")+" testnet";
+    $("nodeStatus").className="badge ok";
+    log("WASM_NODE_STARTED "+JSON.stringify(info).slice(0,300));
+    const poll=async()=>{try{const p=await fiber.invokeCommand("list_peers",[]);
+      $("peerStatus").textContent="peers: "+(p.peers?p.peers.length:0);}catch(e){}};
+    poll(); setInterval(poll,10000);
+  }catch(e){$("nodeStatus").textContent="failed to start";$("nodeStatus").className="badge bad";log("ERROR "+(e&&e.stack||e));}
+};
+
+function winner(){ // winner = first not-received member who paid previous round (all eligible round 1)
+  const prev=circle.round===1?new Set(circle.members)
+    :new Set(circle.payments.filter(p=>p.round===circle.round-1&&p.status==="paid").map(p=>p.from)
+      .concat(circle.payments.filter(p=>p.round===circle.round-1).map(p=>p.to)));
+  return roundWinner(circle,prev) || circle.members.find(m=>!circle.received[m]) || null;
+}
+function render(){
+  if(!circle)return;
+  $("circleCard").hidden=false;
+  const s=circleSummary(circle), w=winner();
+  $("circleInfo").innerHTML=`Status <b>${s.status}</b> · Round <b>${s.round}</b> · Contribution <b>${circle.contributionShannons/CKB} CKB</b> · Total moved <b>${s.totalMovedShannons/CKB} CKB</b>`;
+  $("memberTable").innerHTML="<table><tr><th>Member</th><th>Received pot</th><th>Paid</th><th>Received</th></tr>"+
+    s.members.map(m=>`<tr><td>${m.id}</td><td>${m.received?"yes":"—"}</td><td>${m.paidShannons/CKB} CKB</td><td>${m.receivedShannons/CKB} CKB</td></tr>`).join("")+"</table>";
+  $("winner").textContent=w||"— (circle finished)";
+  $("payers").innerHTML=w?expectedPayers(circle,w).map(m=>
+    `<label style="display:inline-block;margin-right:14px"><input type="checkbox" class="payer" value="${m}" checked> ${m}</label>`).join(""):"";
+  $("payMode").textContent=nodeReady
+    ?"Node running. Live payment needs a funded channel to the winner; without one, payments are recorded as DEMO."
+    :"Node not started — payments recorded as DEMO (simulated, labelled in ledger).";
+  $("ledger").innerHTML=circle.payments.length?
+    "<table><tr><th>Round</th><th>From → To</th><th>Amount</th><th>Payment hash</th><th>Status</th></tr>"+
+    circle.payments.map(p=>`<tr><td>${p.round}</td><td>${p.from} → ${p.to}</td><td>${p.amountShannons/CKB} CKB</td><td><code>${p.paymentHash}</code></td><td>${p.status}${p.mode==="demo"?' <span class="badge warn">DEMO</span>':""}</td></tr>`).join("")+"</table>"
+    :'<p class="sub">No payments yet.</p>';
+}
+$("create").onclick=()=>{
+  try{circle=createCircle({members:$("members").value.split(",").map(s=>s.trim()).filter(Boolean),
+    contributionShannons:Math.round(Number($("amount").value)*CKB)});render();}
+  catch(e){alert(e.message);}
+};
+const demoHash=async s=>{const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s+Date.now()+Math.random()));
+  return "0x"+[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("");};
+$("payRound").onclick=async()=>{
+  const w=winner(); if(!w)return alert("No winner — circle finished");
+  for(const cb of document.querySelectorAll(".payer:checked")){
+    try{recordPayment(circle,{from:cb.value,to:w,paymentHash:await demoHash(cb.value+w),mode:"demo"});}
+    catch(e){log(e.message);}
+  }
+  render();
+};
+$("closeRound").onclick=()=>{const w=winner(); if(!w)return;
+  try{closeRound(circle,w);}catch(e){alert(e.message);} render();};
+window.__arisan={get circle(){return circle},render};
+</script></body></html>

@@ -1,0 +1,11 @@
+node_modules/
+dist/
+web/dist/
+.fnn/
+*.log
+.env
+.env.*
+identity/
+*secret*
+*.key
+*.pem
